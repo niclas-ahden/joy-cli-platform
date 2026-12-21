@@ -12,13 +12,29 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Console::{
-    GetConsoleMode, GetConsoleOutputCP, GetStdHandle, ReadConsoleW, WriteConsoleW,
-    CONSOLE_READCONSOLE_CONTROL, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    GetConsoleMode, GetConsoleOutputCP, GetStdHandle, ReadConsoleW, SetConsoleMode, WriteConsoleW,
+    CONSOLE_READCONSOLE_CONTROL, ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+    STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentThreadId, OpenThread, THREAD_TERMINATE};
 use windows_sys::Win32::System::IO::CancelSynchronousIo;
 
+/// Lets a console act on the escape sequences a program prints, as every other
+/// terminal does, so a prompt that redraws itself shows no `←[2K`. A console
+/// that cannot, before Windows 10, keeps its mode.
 pub fn prepare() -> io::Result<()> {
+    for which in [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+        let Ok(handle) = handle(which) else { continue };
+        let mut mode = 0;
+        if unsafe { GetConsoleMode(handle, &mut mode) } != 0 {
+            unsafe {
+                SetConsoleMode(
+                    handle,
+                    mode | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING,
+                )
+            };
+        }
+    }
     Ok(())
 }
 pub fn rollback() {}
