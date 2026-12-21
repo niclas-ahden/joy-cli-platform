@@ -518,8 +518,133 @@ pub extern "C" fn hosted_path_absolute(
 pub extern "C" fn hosted_path_canonicalize(
     path: UnixBytesOrUtf8OrWindowsU16s,
 ) -> HostPathCanonicalizeResult {
-    native_path_result(path_from_native(path, roc_host()).and_then(fs::canonicalize))
+    native_path_result(
+        path_from_native(path, roc_host())
+            .and_then(fs::canonicalize)
+            .map(without_verbatim_prefix),
+    )
 }
+
+/// Windows resolves a path to its verbatim form, `\\?\C:\dir`, which takes no
+/// `/` and which many programs refuse. This is the plain form, `C:\dir` or
+/// `\\server\share\dir`, when it names the same file: when no part of it is a
+/// device name like `CON`, ends in a dot or a space, or has a character Win32
+/// paths refuse, and it is shorter than `MAX_PATH`. Other paths are as given.
+#[cfg(windows)]
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::Prefix;
+    let mut components = path.components();
+    let root = match components.next() {
+        Some(Component::Prefix(prefix)) => match prefix.kind() {
+            Prefix::VerbatimDisk(drive) => format!("{}:\\", drive as char),
+            Prefix::VerbatimUNC(server, share) => match (server.to_str(), share.to_str()) {
+                (Some(server), Some(share)) => format!("\\\\{server}\\{share}\\"),
+                _ => return path,
+            },
+            _ => return path,
+        },
+        _ => return path,
+    };
+    let mut plain = PathBuf::from(root);
+    for component in components {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(name) if is_plain_name(name) => plain.push(name),
+            _ => return path,
+        }
+    }
+    // MAX_PATH counts the terminating NUL.
+    if plain.as_os_str().encode_wide().count() >= 260 {
+        return path;
+    }
+    plain
+}
+
+#[cfg(not(windows))]
+fn without_verbatim_prefix(path: PathBuf) -> PathBuf {
+    path
+}
+
+/// A file name that means the same with and without the verbatim prefix.
+#[cfg(windows)]
+fn is_plain_name(name: &std::ffi::OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    if name.is_empty() || name.ends_with('.') || name.ends_with(' ') {
+        return false;
+    }
+    if name.chars().any(|c| c < ' ' || "<>:\"/\\|?*".contains(c)) {
+        return false;
+    }
+    // A device name is one with any extension too, `nul.txt` say.
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end()
+        .to_ascii_uppercase();
+    let device = match stem.as_str() {
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$" => true,
+        _ => match stem
+            .strip_prefix("COM")
+            .or_else(|| stem.strip_prefix("LPT"))
+        {
+            Some(number) => {
+                let mut chars = number.chars();
+                matches!(
+                    (chars.next(), chars.next()),
+                    (Some('0'..='9' | '\u{b9}' | '\u{b2}' | '\u{b3}'), None)
+                )
+            }
+            None => false,
+        },
+    };
+    !device
+}
+
+#[cfg(all(test, windows))]
+mod verbatim_tests {
+    use super::without_verbatim_prefix;
+    use std::path::PathBuf;
+
+    fn plain(path: &str) -> String {
+        without_verbatim_prefix(PathBuf::from(path))
+            .display()
+            .to_string()
+    }
+
+    #[test]
+    fn drive_and_share_paths_lose_the_prefix() {
+        assert_eq!(plain(r"\\?\C:\Users\me\app"), r"C:\Users\me\app");
+        assert_eq!(plain(r"\\?\C:\"), r"C:\");
+        assert_eq!(plain(r"\\?\UNC\server\share\app"), r"\\server\share\app");
+    }
+
+    #[test]
+    fn paths_that_need_the_prefix_keep_it() {
+        for path in [
+            r"\\?\C:\dir\CON",
+            r"\\?\C:\dir\nul.txt",
+            r"\\?\C:\dir\com1",
+            r"\\?\C:\dir\ends.",
+            r"\\?\C:\dir\ends ",
+            r"\\?\GLOBALROOT\Device\HarddiskVolume1",
+        ] {
+            assert_eq!(plain(path), path);
+        }
+        let long = format!(r"\\?\C:\{}", "a".repeat(300));
+        assert_eq!(plain(&long), long);
+    }
+
+    #[test]
+    fn plain_paths_are_as_given() {
+        assert_eq!(plain(r"C:\Users\me"), r"C:\Users\me");
+        assert_eq!(plain(r"\\server\share\x"), r"\\server\share\x");
+    }
+}
+
 #[no_mangle]
 pub extern "C" fn hosted_env_create_temp_dir(
     parent: UnixBytesOrUtf8OrWindowsU16s,
