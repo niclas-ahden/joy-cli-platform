@@ -90,8 +90,9 @@ host_link_test! = |inputs| {
 	zig = WindowsRuntime.resolve_zig!()?
 	scratch = "target/windows-host-fixture"
 	source = "${scratch}/app.c"
-	# MSVC passes this RocList argument indirectly. The smoke app ignores it.
-	Files.write_text!(source, "int roc_main(void *args) { (void)args; return 37; }\n")?
+	# MSVC passes this RocList argument indirectly. The smoke app ignores it,
+	# and never answers a request, so its roc_server_respond only links.
+	Files.write_text!(source, "int roc_main(void *args) { (void)args; return 37; }\nvoid roc_server_respond(void) {}\n")?
 	obj = "${scratch}/app.obj"
 	exe = "${scratch}/app.exe"
 	Process.run!([zig, "cc", "-target", "x86_64-windows-msvc", "-c", source, "-o", obj], [])?

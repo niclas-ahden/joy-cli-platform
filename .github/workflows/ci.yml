@@ -38,9 +38,6 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-26, windows-2025]
     runs-on: ${{ matrix.os }}
-    # Windows is not a supported target yet. Its legs run so we see when they
-    # pass, but do not fail the run.
-    continue-on-error: ${{ startsWith(matrix.os, 'windows') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust toolchain
@@ -81,8 +78,7 @@ jobs:
           rustup default "${{ needs.rust-version.outputs.version }}"
       # The modules (Targets.roc, HostBuild.roc ...) are tested through the scripts
       # that import them.
-      # The Windows legs may fail without failing the run, so the Windows side
-      # of the test helper is at least compiled here, where a failure counts.
+      # The Windows side of the test helper, from Linux too.
       - name: Compile the test helper for Windows
         run: cargo check --locked --manifest-path tools/test-helper/Cargo.toml --target x86_64-pc-windows-msvc
       - name: Test the scripts
@@ -131,7 +127,6 @@ jobs:
     needs: rust-version
     runs-on: windows-2025
     timeout-minutes: 75
-    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: mlugg/setup-zig@8d6198c65fb0feaa111df26e6b467fea8345e46f
@@ -177,7 +172,6 @@ jobs:
             os: windows-2025
             rust_target: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.target == 'x64win' }}
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -224,7 +218,6 @@ jobs:
             os: windows-2025
             valgrind: false
     runs-on: ${{ matrix.os }}
-    continue-on-error: ${{ matrix.target == 'x64win' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The spec runner is a Roc script, and it builds its Rust helper.

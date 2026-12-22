@@ -194,30 +194,33 @@ WindowsRuntime := [].{
 		tls = "${scratch}/tls.obj"
 		security = "${scratch}/security.obj"
 		type_info = "${scratch}/type_info.obj"
+		stack_probe = "${scratch}/stack_probe.obj"
 		commands = [
 			[zig, "build-obj", "${source}/tls.zig"].concat(common).append("-femit-bin=${tls}"),
 			[zig, "build-obj", "${source}/security.zig"].concat(common).append("-femit-bin=${security}"),
+			[zig, "build-obj", "${source}/stack_probe.zig"].concat(common).append("-femit-bin=${stack_probe}"),
 			[zig, "c++", "-target", "x86_64-windows-msvc", "-O2", "-g0", "-fno-exceptions", "-fno-rtti", "-fno-sized-deallocation", "-nostdinc", "-c", "${source}/type_info.cpp", "-o", type_info],
-			[zig, "build-lib", "${source}/exe_startup.zig", tls, security, type_info].concat(common).concat(["-fcompiler-rt", "-femit-bin=${output}/msvc_runtime.lib"]),
+			# Without compiler-rt: compiler_builtins in host.lib has its helpers,
+			# and stack_probe.zig the two symbols it lacks.
+			[zig, "build-lib", "${source}/exe_startup.zig", tls, security, type_info, stack_probe].concat(common).concat(["-fno-compiler-rt", "-femit-bin=${output}/msvc_runtime.lib"]),
 		]
 		for command in commands {
 			Process.run!(command, [])?
 		}
-		compiler_rt = Files.files_under!("${zig_lib}/compiler_rt")?.keep_if(|path| path.ends_with(".zig")).map(|path| "compiler_rt/${path}")
 		Ok(
 			Object([
-				("component", Text("Roc MSVC startup, initializer tables, TLS, and Zig compiler-rt")),
+				("component", Text("Roc MSVC startup, initializer tables, TLS, and the stack probe of Zig's compiler-rt")),
 				("source_url", Text("https://github.com/roc-lang/roc/tree/${upstream.commit}/src/default_platform/msvc_runtime")),
 				("source_revision", Text(upstream.commit)),
 				("sources", WindowsRuntime.source_records!(source, files.map(|(name, _)| name))?),
 				("zig_version", Text(WindowsRuntime.zig_release.version)),
-				("compiler_rt_sources", WindowsRuntime.source_records!(zig_lib, compiler_rt.append("compiler_rt.zig").sort_with(Files.compare))?),
+				("compiler_rt_sources", WindowsRuntime.source_records!(zig_lib, ["compiler_rt.zig", "compiler_rt/stack_probe.zig"])?),
 				("license", Text("UPL-1.0 AND MIT")),
 				("license_files", JsonValue.texts([license_file, zig_license, basic_cli_license])),
 				("redistribution_basis", Text("UPL-1.0 and MIT permit source and binary redistribution with notices retained.")),
 				("build_commands", Array(commands.map(JsonValue.texts))),
-				("local_sources", WindowsRuntime.source_records!(root, ["security.zig", "type_info.cpp"].map(|name| "${WindowsRuntime.source_dir}/${name}"))?),
-				("modifications", JsonValue.texts(["Added original UPL-1.0 stack-cookie and MSVC type-info metadata support. The upstream Roc sources are unmodified."])),
+				("local_sources", WindowsRuntime.source_records!(root, ["security.zig", "stack_probe.zig", "type_info.cpp"].map(|name| "${WindowsRuntime.source_dir}/${name}"))?),
+				("modifications", JsonValue.texts(["Added original UPL-1.0 stack-cookie and MSVC type-info metadata support, and the stack probe and _fltused of Zig's compiler-rt in place of all of it. The upstream Roc sources are unmodified."])),
 			]),
 		)
 	}

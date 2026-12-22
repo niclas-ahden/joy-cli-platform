@@ -106,6 +106,8 @@ Path := [
 	absolute! = |path| Host.path_absolute!(to_raw(path)).map_ok(from_raw).map_err(|err| PathErr(err, path))
 
 	## Resolve an existing path, including symbolic links, to its absolute native path.
+	## On Windows that is the plain form, `C:\dir`, not the verbatim
+	## `\\?\C:\dir`, unless only the verbatim form names the file.
 	canonicalize! : Path => Try(Path, [PathErr(IOErr, Path)])
 	canonicalize! = |path| Host.path_canonicalize!(to_raw(path)).map_ok(from_raw).map_err(|err| PathErr(err, path))
 

@@ -51,13 +51,22 @@ fn resolver() -> &'static mpsc::SyncSender<Job> {
                     }
                     let result = (job.host.as_str(), job.port)
                         .to_socket_addrs()
-                        .map(|addresses| addresses.collect());
+                        .map(|addresses| localhost_ipv4_first(&job.host, addresses.collect()));
                     let _ = job.result.send(result);
                 })
                 .expect("DNS resolver thread");
         }
         sender
     })
+}
+/// `localhost` with its IPv4 addresses first, as a server started for
+/// `"localhost"` listens on 127.0.0.1. Windows lists ::1 first, and a
+/// connection tried there waits 300 ms before trying 127.0.0.1.
+fn localhost_ipv4_first(host: &str, mut addresses: Vec<SocketAddr>) -> Vec<SocketAddr> {
+    if host.eq_ignore_ascii_case("localhost") {
+        addresses.sort_by_key(SocketAddr::is_ipv6);
+    }
+    addresses
 }
 fn stopped() -> io::Error {
     io::Error::other("DNS resolver stopped unexpectedly")
@@ -96,5 +105,31 @@ impl tower_service::Service<hyper_util::client::legacy::connect::dns::Name> for 
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::localhost_ipv4_first;
+    use std::net::SocketAddr;
+
+    fn addresses(list: &[&str]) -> Vec<SocketAddr> {
+        list.iter()
+            .map(|address| address.parse().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn localhost_tries_ipv4_first() {
+        assert_eq!(
+            localhost_ipv4_first("LocalHost", addresses(&["[::1]:80", "127.0.0.1:80"])),
+            addresses(&["127.0.0.1:80", "[::1]:80"])
+        );
+    }
+
+    #[test]
+    fn other_hosts_keep_their_order() {
+        let given = addresses(&["[2001:db8::1]:443", "192.0.2.1:443"]);
+        assert_eq!(localhost_ipv4_first("example.com", given.clone()), given);
     }
 }

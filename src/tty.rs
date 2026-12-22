@@ -259,7 +259,7 @@ mod sys {
     };
     use windows_sys::Win32::System::Console::{
         GetConsoleMode, SetConsoleCtrlHandler, SetConsoleMode, ENABLE_ECHO_INPUT,
-        ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT,
+        ENABLE_LINE_INPUT, ENABLE_PROCESSED_INPUT, ENABLE_VIRTUAL_TERMINAL_INPUT,
     };
 
     /// The console input features that raw mode turns off.
@@ -300,7 +300,12 @@ mod sys {
         CONSOLE.store(console, Ordering::SeqCst);
         unsafe { SetConsoleCtrlHandler(Some(restore_on_console_event), TRUE) };
 
-        let result = set_mode(console, saved & !COOKED_INPUT);
+        // Keys as the escape sequences other terminals send, so Escape and the
+        // arrow keys reach the program. A console without them, before
+        // Windows 10, still gets the rest of raw mode.
+        let raw = saved & !COOKED_INPUT;
+        let result = set_mode(console, raw | ENABLE_VIRTUAL_TERMINAL_INPUT)
+            .or_else(|_| set_mode(console, raw));
         if result.is_err() {
             unsafe { SetConsoleCtrlHandler(Some(restore_on_console_event), FALSE) };
             CONSOLE.store(ptr::null_mut(), Ordering::SeqCst);

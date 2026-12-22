@@ -2,18 +2,18 @@
 //! Unix pseudo-terminal.
 //!
 //! `terminal` starts this helper again as `console-inner` in a new, hidden
-//! console, with the request in a file. The inner helper starts the program
-//! with its input read from that console, types the input as key presses, and
-//! checks that the console mode is put back once the program has exited. It
-//! writes the outcome to a second file, which the outer helper prints.
+//! console, with the request in a file. The inner helper sizes that console
+//! as a Unix pseudo-terminal is, 80 by 24, and starts the program on it, for
+//! input and output both. It types the input as key presses, reads what the
+//! program printed off the screen, and checks that the console mode is put
+//! back once the program has exited. It writes the outcome to a second file,
+//! which the outer helper prints.
 
 use crate::{outcome_json, parse_request, sleep_seconds, Outcome, Request};
-use std::io::Read;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitCode, Stdio};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows_sys::core::BOOL;
 use windows_sys::Win32::Foundation::{
@@ -23,8 +23,10 @@ use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::Console::{
-    GenerateConsoleCtrlEvent, GetConsoleMode, SetConsoleCtrlHandler, WriteConsoleInputW,
-    CTRL_BREAK_EVENT, CTRL_C_EVENT, INPUT_RECORD, KEY_EVENT,
+    GenerateConsoleCtrlEvent, GetConsoleMode, GetConsoleScreenBufferInfo,
+    ReadConsoleOutputCharacterW, SetConsoleCtrlHandler, SetConsoleScreenBufferSize,
+    SetConsoleWindowInfo, WriteConsoleInputW, CONSOLE_SCREEN_BUFFER_INFO, COORD, CTRL_BREAK_EVENT,
+    CTRL_C_EVENT, INPUT_RECORD, KEY_EVENT, SMALL_RECT,
 };
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, GetExitCodeProcess, TerminateProcess, WaitForSingleObject, CREATE_NEW_CONSOLE,
@@ -190,24 +192,29 @@ impl Drop for Console {
     }
 }
 
+/// `CONIN$` or `CONOUT$`: this console's input or its screen.
+fn open_console(name: &str) -> Result<HANDLE, String> {
+    let wide_name = wide(name.as_ref());
+    let handle = unsafe {
+        CreateFileW(
+            wide_name.as_ptr(),
+            GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle == INVALID_HANDLE_VALUE {
+        return Err(os_error(name));
+    }
+    Ok(handle)
+}
+
 impl Console {
     fn open() -> Result<Console, String> {
-        let name = wide("CONIN$".as_ref());
-        let handle = unsafe {
-            CreateFileW(
-                name.as_ptr(),
-                GENERIC_READ | GENERIC_WRITE,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                std::ptr::null(),
-                OPEN_EXISTING,
-                0,
-                std::ptr::null_mut(),
-            )
-        };
-        if handle == INVALID_HANDLE_VALUE {
-            return Err(os_error("CONIN$"));
-        }
-        Ok(Console(handle))
+        open_console("CONIN$").map(Console)
     }
 
     fn mode(&self) -> Result<u32, String> {
@@ -240,6 +247,86 @@ unsafe extern "system" fn ignore_ctrl_c(event: u32) -> BOOL {
     (event == CTRL_C_EVENT) as BOOL
 }
 
+/// The console's screen, which the program prints to.
+struct Screen(HANDLE);
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        unsafe {
+            CloseHandle(self.0);
+        }
+    }
+}
+
+impl Screen {
+    fn open() -> Result<Screen, String> {
+        open_console("CONOUT$").map(Screen)
+    }
+
+    /// A window `columns` by `rows`, over room for 3000 lines.
+    fn set_size(&self, columns: i16, rows: i16) -> Result<(), String> {
+        // The window shrinks first, as it may never be larger than the buffer.
+        let smallest = SMALL_RECT {
+            Left: 0,
+            Top: 0,
+            Right: 0,
+            Bottom: 0,
+        };
+        unsafe { SetConsoleWindowInfo(self.0, 1, &smallest) };
+        if unsafe {
+            SetConsoleScreenBufferSize(
+                self.0,
+                COORD {
+                    X: columns,
+                    Y: 3000,
+                },
+            )
+        } == 0
+        {
+            return Err(os_error("SetConsoleScreenBufferSize"));
+        }
+        let window = SMALL_RECT {
+            Left: 0,
+            Top: 0,
+            Right: columns - 1,
+            Bottom: rows - 1,
+        };
+        if unsafe { SetConsoleWindowInfo(self.0, 1, &window) } == 0 {
+            return Err(os_error("SetConsoleWindowInfo"));
+        }
+        Ok(())
+    }
+
+    /// The lines printed so far, up to the cursor's. A line as wide as the
+    /// screen runs on into the next, as a long line wraps there.
+    fn text(&self) -> Result<String, String> {
+        let mut info: CONSOLE_SCREEN_BUFFER_INFO = unsafe { std::mem::zeroed() };
+        if unsafe { GetConsoleScreenBufferInfo(self.0, &mut info) } == 0 {
+            return Err(os_error("GetConsoleScreenBufferInfo"));
+        }
+        let width = info.dwSize.X.max(0) as usize;
+        let mut row = vec![0u16; width];
+        let mut text = String::new();
+        for y in 0..=info.dwCursorPosition.Y {
+            let mut read = 0;
+            let at = COORD { X: 0, Y: y };
+            if unsafe {
+                ReadConsoleOutputCharacterW(self.0, row.as_mut_ptr(), width as u32, at, &mut read)
+            } == 0
+            {
+                return Err(os_error("ReadConsoleOutputCharacterW"));
+            }
+            let line = String::from_utf16_lossy(&row[..read as usize]);
+            let line = line.trim_end();
+            text.push_str(line);
+            if line.encode_utf16().count() < width {
+                text.push('\n');
+            }
+        }
+        Ok(text)
+    }
+}
+
 fn has_exited(child: &mut Child) -> bool {
     !matches!(child.try_wait(), Ok(None))
 }
@@ -251,61 +338,49 @@ fn run_here(request: &Request) -> Outcome {
         return Err(os_error("SetConsoleCtrlHandler"));
     }
     let initial_mode = console.mode()?;
+    let screen = Screen::open()?;
+    screen.set_size(80, 24)?;
     let input = std::fs::OpenOptions::new()
         .read(true)
         .open("CONIN$")
         .map_err(|error| format!("CONIN$: {error}"))?;
-    let (mut reader, writer) = std::io::pipe().map_err(|error| format!("pipe: {error}"))?;
-    let writer_copy = writer
+    let output = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("CONOUT$")
+        .map_err(|error| format!("CONOUT$: {error}"))?;
+    let errors = output
         .try_clone()
-        .map_err(|error| format!("pipe: {error}"))?;
+        .map_err(|error| format!("CONOUT$: {error}"))?;
     let mut command = Command::new(&request.args[0]);
     command
         .args(&request.args[1..])
         .stdin(Stdio::from(input))
-        .stdout(writer)
-        .stderr(writer_copy)
+        .stdout(Stdio::from(output))
+        .stderr(Stdio::from(errors))
         // Its own group, so a console event can be sent to it alone.
         .creation_flags(CREATE_NEW_PROCESS_GROUP);
     let mut child = command
         .spawn()
         .map_err(|error| format!("could not start {}: {error}", request.args[0]))?;
-    // The pipe ends once the program and its children have closed it.
     drop(command);
-    let output = Arc::new(Mutex::new(Vec::new()));
-    let collected = Arc::clone(&output);
-    let reading = std::thread::spawn(move || {
-        // In chunks, so await_output sees what has been printed so far.
-        let mut buffer = vec![0u8; 65536];
-        while let Ok(count) = reader.read(&mut buffer) {
-            if count == 0 {
-                break;
-            }
-            collected
-                .lock()
-                .unwrap()
-                .extend_from_slice(&buffer[..count]);
-        }
-    });
     let result = drive(
         request,
         &console,
         initial_mode,
         &mut child,
         deadline,
-        &output,
+        &screen,
     );
     if !has_exited(&mut child) {
         let _ = child.kill();
         let _ = child.wait();
     }
     let (exit_code, ()) = result?;
-    let _ = reading.join();
     if console.mode()? != initial_mode {
         return Err("Terminal mode was not restored".into());
     }
-    let bytes = output.lock().unwrap().clone();
-    Ok((exit_code, String::from_utf8_lossy(&bytes).into_owned()))
+    Ok((exit_code, screen.text()?))
 }
 
 fn drive(
@@ -314,7 +389,7 @@ fn drive(
     initial_mode: u32,
     child: &mut Child,
     deadline: Instant,
-    output: &Arc<Mutex<Vec<u8>>>,
+    screen: &Screen,
 ) -> Result<(i64, ()), String> {
     if request.await_raw_mode {
         while console.mode()? == initial_mode {
@@ -325,9 +400,7 @@ fn drive(
         }
     } else if let Some(expected) = &request.await_output {
         loop {
-            let printed =
-                String::from_utf8_lossy(&output.lock().unwrap()).contains(expected.as_str());
-            if printed {
+            if screen.text()?.contains(expected.as_str()) {
                 break;
             }
             if has_exited(child) || Instant::now() >= deadline {
@@ -346,18 +419,15 @@ fn drive(
         }
         sleep_seconds(request.input_delay);
     }
-    match request.send_signal.as_deref() {
-        None => {}
-        Some("SIGINT") => {
-            if unsafe { GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) } == 0 {
-                return Err(os_error("GenerateConsoleCtrlEvent"));
-            }
-        }
-        // Windows has no signals. Ctrl+Break stands in for the others.
-        Some(_) => {
-            if unsafe { GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, child.id()) } == 0 {
-                return Err(os_error("GenerateConsoleCtrlEvent"));
-            }
+    // Windows has no signals. Ctrl+Break stands in for all but SIGINT.
+    let event = match request.send_signal.as_deref() {
+        None => None,
+        Some("SIGINT") => Some((CTRL_C_EVENT, 0)),
+        Some(_) => Some((CTRL_BREAK_EVENT, child.id())),
+    };
+    if let Some((event, group)) = event {
+        if unsafe { GenerateConsoleCtrlEvent(event, group) } == 0 {
+            return Err(os_error("GenerateConsoleCtrlEvent"));
         }
     }
     loop {

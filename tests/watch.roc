@@ -69,12 +69,15 @@ watch! = |root, poll| {
 	report!(watch, root, "a folder added later", 1)?
 
 	# Folders named relative to the working directory are reported that way.
+	# The working directory is put back after, as Windows cannot remove the
+	# folder a process works in.
+	before = Env.cwd!()?
 	Env.set_cwd!(root)?
 	relative_watch = Watch.start!({ trees: [Path.utf8("client")], poll })?
 	Path.write_utf8!(Path.join(client, "relative.roc"), "relative")?
 	changes = collect!(relative_watch, [], 1, 20)?
-	Stdout.line!("relative: ${Str.join_with(changes.map(|change| Path.display(change.path)), ", ")}")?
-	Ok({})
+	Stdout.line!("relative: ${Str.join_with(changes.map(|change| slashed(Path.display(change.path))), ", ")}")?
+	Env.set_cwd!(before)
 }
 
 ## Print the changes as paths below `root`, sorted, collecting until `count`
@@ -114,8 +117,12 @@ add_change = |seen, change| {
 	}
 }
 
+## `path` below `root`, with `/` between its parts, which Windows names
+## with `\`.
 relative = |root, path|
-	Path.display(path).drop_prefix(Path.display(root)).drop_prefix("/").drop_prefix("\\")
+	slashed(Path.display(path).drop_prefix(Path.display(root))).drop_prefix("/")
+
+slashed = |text| text.replace_each("\\", "/")
 
 compare = |a, b| compare_bytes(Str.to_utf8(a), Str.to_utf8(b))
 

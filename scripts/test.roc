@@ -847,7 +847,10 @@ source_run_words = |ctx, opt, source| [ctx.roc, "--opt=${opt}", "--no-cache", "-
 run_from_source! : Ctx => Try({}, Problem)
 run_from_source! = |ctx| {
 	Stdout.line!("\n=== RUN FROM SOURCE ===") ?? {}
-	for opt in ["dev", "interpreter"] {
+	# roc's interpreter shim carries a compiler-rt whose helpers the Windows
+	# host defines too, and the link stops on duplicate symbols.
+	opts = if (ctx.windows) ["dev"] else ["dev", "interpreter"]
+	for opt in opts {
 		words = source_run_words(ctx, opt, join(ctx, source_run_app))
 		shown = Str.join_with(words, " ")
 		Stdout.line!("+ ${shown}") ?? {}
