@@ -70,7 +70,7 @@ out of the libraries. Their hashes are checked against
 | `platform/targets/arm64musl/libunwind.a` | LLVM libunwind Zig 0.17.0 bundled LLVM libunwind | `454ee24651a9d63f1cc040a5748b5cb809561d824b7a3b8c33e4e70ad2c541cb` |
 | `platform/targets/macos-sysroot/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd` | macOS link stubs 3 | `0802ddefd520ca1b50b299da85f8e9868030ee8e213312ba0b6e1ffbceb7f492` |
 | `platform/targets/macos-sysroot/System/Library/Frameworks/CoreServices.framework/CoreServices.tbd` | macOS link stubs 3 | `fdebf9387f306d7fa6b171c402d63cdc0dd0dc239c6afd8d14c18098f83ecf33` |
-| `platform/targets/macos-sysroot/usr/lib/libSystem.tbd` | macOS link stubs 3 | `f99ef431705f2725e77d8586944d3932f860e9eec5329fea7ac0f102cbf27bbe` |
+| `platform/targets/macos-sysroot/usr/lib/libSystem.tbd` | macOS link stubs 3 | `875663386ee7cca4009914e2c2393e4e775953cf3549b646b68030b18a394cec` |
 
 ### musl libc
 
