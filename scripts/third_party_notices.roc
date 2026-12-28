@@ -1,6 +1,6 @@
 #!/usr/bin/env roc
 app [main!] {
-	pf: platform "https://github.com/niclas-ahden/basic-cli/releases/download/0.32.0/3MnQnCrtfe6XS5qx58MnAGU6iWk8i1N24MYfoejcWeax.tar.zst",
+	pf: platform "https://github.com/niclas-ahden/basic-cli/releases/download/0.33.0/Fq5bDZLSFweKhmVmrg3pQQykCJmvqZsmijkN9fLwARv2.tar.zst",
 	weaver: "https://github.com/lukewilliamboswell/weaver/releases/download/0.10.2/7CdYzjBAJmprmnK45oTpmH6BXt76ZASN2Ck5uZQEoWsK.tar.zst",
 }
 
@@ -888,13 +888,13 @@ expect {
 	notices == [] and body.contains("copyright notice that is included") and body.contains("the copyright owner or by") and body.contains("(c) You must retain") and !body.contains("[yyyy]")
 }
 
-gathered : Str, List(Str), List((Str, Str)) -> Gathered
-gathered = |name, roc_targets, texts| { name, version: "1.0.0", license: "MIT", roc_targets, texts, copyrights: [] }
+gathered_pkg : Str, List(Str), List((Str, Str)) -> Gathered
+gathered_pkg = |name, roc_targets, texts| { name, version: "1.0.0", license: "MIT", roc_targets, texts, copyrights: [] }
 
 # Identical texts are printed once, with every file's copyright lines.
 expect {
-	first = gathered("first", rust_targets.map(|(roc_target, _)| roc_target), [("LICENSE", "Copyright 2020 First\nSame   terms\n")])
-	second = gathered("second", ["x64win"], [("LICENSE-MIT", "Same\nterms\nCopyright (c) Second")])
+	first = gathered_pkg("first", rust_targets.map(|(roc_target, _)| roc_target), [("LICENSE", "Copyright 2020 First\nSame   terms\n")])
+	second = gathered_pkg("second", ["x64win"], [("LICENSE-MIT", "Same\nterms\nCopyright (c) Second")])
 	text = render([first, second], [fake_native([("a.o", "00")])], "1.0.0")
 	text.starts_with(marker)
 		and text.contains("| first | 1.0.0 | MIT | MIT | all |")
@@ -908,7 +908,7 @@ expect {
 # A text only one file holds keeps its copyright lines where they are.
 expect {
 	composite = "Copyright 2015 Chromium Authors\nRedistribution terms\n\nCopyright (c) 2009 Go Authors\nOther terms"
-	text = render([gathered("ring", ["x64musl"], [("LICENSE-BoringSSL", composite)])], [], "1.0.0")
+	text = render([gathered_pkg("ring", ["x64musl"], [("LICENSE-BoringSSL", composite)])], [], "1.0.0")
 	text.contains(composite) and !text.contains("Copyright lines in these files")
 }
 

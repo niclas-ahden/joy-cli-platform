@@ -11,7 +11,7 @@
     # nixos-unstable no longer supports Intel macOS.
     nixpkgs-x86-darwin.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
     # The Roc compiler revision, keep the `?dir=src` at the end
-    roc-src.url = "github:roc-lang/roc/ee835686f9eae076bee7422c26e7cf8deb20aa0e?dir=src";
+    roc-src.url = "github:roc-lang/roc/23ebd0ab79719f589a42fc73aca69155209100a3?dir=src";
     # roc-nix keeps its own nixpkgs, so the compiler is the one its cache holds
     # for this Roc commit. Everything else in the shell comes from the nixpkgs
     # above.
