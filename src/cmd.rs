@@ -802,7 +802,7 @@ mod ownership_tests {
         let frees = FREES.with(|frees| std::mem::take(&mut *frees.borrow_mut()));
         assert_eq!(frees.len(), expected);
         for (ptr, alignment) in frees {
-            DefaultAllocators::roc_dealloc(&mut host, ptr, alignment);
+            unsafe { DefaultAllocators::roc_dealloc(&mut host, ptr, alignment) };
         }
     }
     fn utf8(value: &str, host: &RocHost) -> NativeOsStr {

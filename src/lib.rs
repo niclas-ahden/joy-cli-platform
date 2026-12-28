@@ -1352,14 +1352,14 @@ pub extern "C" fn hosted_env_var(name: NativeOsStr) -> HostEnvVarResult {
 }
 
 #[no_mangle]
-pub extern "C" fn hosted_env_dict() -> RocList<HostEnvDict> {
+pub extern "C" fn hosted_env_dict() -> HostEnvDict {
     let roc_host = roc_host();
     let vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-    let list = unsafe { RocList::<HostEnvDict>::allocate(vars.len(), roc_host) };
+    let list = unsafe { HostEnvDict::allocate(vars.len(), roc_host) };
 
     for (index, (name, value)) in vars.iter().enumerate() {
         unsafe {
-            list.elements.add(index).write(HostEnvDict {
+            list.elements.add(index).write(AnonStruct69eee2ff6c448fed {
                 _0: native_os_str_from_os_str(name.as_os_str(), roc_host),
                 _1: native_os_str_from_os_str(value.as_os_str(), roc_host),
             });
@@ -2148,7 +2148,7 @@ pub extern "C" fn hosted_utc_now() -> HostUtcNowResult {
 
 #[no_mangle]
 pub extern "C" fn roc_alloc(length: usize, alignment: usize) -> NonNull<c_void> {
-    DefaultAllocators::roc_alloc(roc_host_ptr(), length, alignment)
+    unsafe { DefaultAllocators::roc_alloc(roc_host_ptr(), length, alignment) }
 }
 
 #[no_mangle]
@@ -2165,24 +2165,36 @@ pub extern "C" fn roc_realloc(
     resources::realloc(roc_host_ptr(), ptr, new_length, alignment)
 }
 
+/// # Safety
+///
+/// `bytes` must point to `len` readable bytes. Compiled Roc code passes a
+/// string of its own.
 #[no_mangle]
-pub extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
+pub unsafe extern "C" fn roc_dbg(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
-    DefaultHandlers::roc_dbg(roc_host_ptr(), bytes, len);
+    unsafe { DefaultHandlers::roc_dbg(roc_host_ptr(), bytes, len) };
 }
 
+/// # Safety
+///
+/// `bytes` must point to `len` readable bytes. Compiled Roc code passes a
+/// string of its own.
 #[no_mangle]
-pub extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
+pub unsafe extern "C" fn roc_expect_failed(bytes: *const u8, len: usize) {
     DEBUG_OR_EXPECT_CALLED.store(true, Ordering::Release);
-    DefaultHandlers::roc_expect_failed(roc_host_ptr(), bytes, len);
+    unsafe { DefaultHandlers::roc_expect_failed(roc_host_ptr(), bytes, len) };
 }
 
+/// # Safety
+///
+/// `bytes` must point to `len` readable bytes. Compiled Roc code passes a
+/// string of its own.
 #[no_mangle]
-pub extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
+pub unsafe extern "C" fn roc_crashed(bytes: *const u8, len: usize) {
     // The default handler exits the process, so control never returns to
     // rust_main. Restore first so the crash message is not printed in raw mode.
     tty::restore();
-    DefaultHandlers::roc_crashed(roc_host_ptr(), bytes, len);
+    unsafe { DefaultHandlers::roc_crashed(roc_host_ptr(), bytes, len) };
 }
 
 #[cfg(unix)]
@@ -2365,14 +2377,12 @@ pub extern "C" fn hosted_system_target() -> SystemTarget {
 }
 
 #[no_mangle]
-pub extern "C" fn hosted_signal_catch(
-    requests: RocListWith<HostSignalCatchArg0, false>,
-) -> HostSignalCatchResult {
+pub extern "C" fn hosted_signal_catch(requests: HostSignalCatchArg0) -> HostSignalCatchResult {
     let mut bits = 0;
     for request in requests.as_slice() {
         bits |= match request.tag {
-            HostSignalCatchArg0Tag::Interrupt => signals::INTERRUPT,
-            HostSignalCatchArg0Tag::Terminate => signals::TERMINATE,
+            InterruptOrTerminateType291Tag::Interrupt => signals::INTERRUPT,
+            InterruptOrTerminateType291Tag::Terminate => signals::TERMINATE,
         };
     }
     unsafe { requests.decref(roc_host()) };
@@ -2397,14 +2407,14 @@ pub extern "C" fn hosted_signal_catch(
 }
 
 #[no_mangle]
-pub extern "C" fn hosted_signal_poll() -> RocListWith<HostSignalPoll, false> {
+pub extern "C" fn hosted_signal_poll() -> HostSignalPoll {
     let bits = signals::poll();
     let mut events = Vec::new();
     if bits & signals::INTERRUPT != 0 {
-        events.push(HostSignalPoll::Interrupt);
+        events.push(InterruptOrTerminateType295::Interrupt);
     }
     if bits & signals::TERMINATE != 0 {
-        events.push(HostSignalPoll::Terminate);
+        events.push(InterruptOrTerminateType295::Terminate);
     }
     unsafe { RocListWith::from_slice(&events, roc_host()) }
 }

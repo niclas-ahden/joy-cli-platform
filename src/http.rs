@@ -9,7 +9,7 @@ use crate::{resources, roc_host, roc_u8_list_from_slice};
 // number; alias them to stable semantic names. Host ABI headers are `(Str, Str)`
 // tuples, rendered as a struct with `_0` (name) and `_1` (value) fields.
 type HttpResponse = HostHttpSendRequestOk;
-type HttpHeader = HostHttpSendRequestArg0Headers;
+type HttpHeader = AnonStruct77eaba63dfee299d;
 type HttpResult = HostHttpSendRequestResult;
 type HttpResultPayload = HostHttpSendRequestResultPayload;
 type HttpResultTag = HostHttpSendRequestResultTag;
