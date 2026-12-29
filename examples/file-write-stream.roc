@@ -1,6 +1,6 @@
 ## Write a file piece by piece: a report line by line, then a redacted copy
 ## made without holding more than one chunk of the file in memory.
-app [main!] { pf: platform "https://github.com/growthagent/joy-cli-platform/releases/download/0.1.0-rc5/EakfgTL6eAM3YKeEJBPmas6obyBSESSaRRXXDxP5ibnS.tar.zst" }
+app [main!] { pf: platform "https://github.com/niclas-ahden/joy-cli-platform/releases/download/0.2.0/3pkYUi1YDYkRBL4T5FayF5BfvNaDHQzArdvHMiww2xR6.tar.zst" }
 
 import pf.OsStr
 import pf.Stdout
