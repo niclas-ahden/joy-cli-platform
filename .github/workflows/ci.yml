@@ -17,6 +17,20 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Our own Mac when it is online, or else GitHub's. A pull request from a
+  # fork always gets GitHub's, so code from outside never runs on ours.
+  mac:
+    name: pick the Mac
+    runs-on: ubuntu-24.04
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - id: pick
+        uses: niclas-ahden/roc-workflows/pick-mac@500ed2589c58cb4018772759d6f5b72678c14058
+        with:
+          token: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          github-mac: macos-26
+
   rust-version:
     name: read Rust version
     runs-on: ubuntu-24.04
@@ -32,12 +46,12 @@ jobs:
   # The host has substantial per-OS code, so lint and test it on each one.
   rust:
     name: Rust format, lint, and test (${{ matrix.os }})
-    needs: rust-version
+    needs: [mac, rust-version]
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, macos-26, windows-2025]
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && needs.mac.outputs.mac || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Rust toolchain
@@ -149,7 +163,7 @@ jobs:
 
   build-examples:
     name: build examples (${{ matrix.target }})
-    needs: [rust-version, validate]
+    needs: [mac, rust-version, validate]
     permissions:
       contents: read
     strategy:
@@ -171,8 +185,9 @@ jobs:
           - target: x64win
             os: windows-2025
             rust_target: x86_64-pc-windows-msvc
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    runs-on: ${{ matrix.os == 'macos-26' && needs.mac.outputs.mac || matrix.os }}
+    # Our own Mac runs a few jobs at a time, and waiting for a turn counts.
+    timeout-minutes: ${{ matrix.os == 'macos-26' && 240 || 75 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Zig
@@ -197,7 +212,7 @@ jobs:
 
   run-examples:
     name: run examples (${{ matrix.target }})
-    needs: [rust-version, build-examples]
+    needs: [mac, rust-version, build-examples]
     strategy:
       fail-fast: false
       matrix:
@@ -217,7 +232,7 @@ jobs:
           - target: x64win
             os: windows-2025
             valgrind: false
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'macos-26' && needs.mac.outputs.mac || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The spec runner is a Roc script, and it builds its Rust helper.

@@ -17,6 +17,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  # Our own Mac when it is online, or else GitHub's. A pull request from a
+  # fork always gets GitHub's, so code from outside never runs on ours.
+  mac:
+    name: pick the Mac
+    runs-on: ubuntu-24.04
+    outputs:
+      mac: ${{ steps.pick.outputs.mac }}
+    steps:
+      - id: pick
+        uses: niclas-ahden/roc-workflows/pick-mac@500ed2589c58cb4018772759d6f5b72678c14058
+        with:
+          token: ${{ secrets.RUNNER_STATUS_TOKEN }}
+
   rust-version:
     name: read Rust version
     runs-on: ubuntu-24.04
@@ -114,10 +127,11 @@ jobs:
 
   build:
     name: Build release bundle
-    needs: [rust-version, release-info, build-windows]
+    needs: [mac, rust-version, release-info, build-windows]
     # macOS cross-compiles the Apple and Linux musl hosts.
-    runs-on: macos-15
-    timeout-minutes: 75
+    runs-on: ${{ needs.mac.outputs.mac }}
+    # Our own Mac runs a few jobs at a time, and waiting for a turn counts.
+    timeout-minutes: 240
     outputs:
       release_version: ${{ needs.release-info.outputs.release_version }}
       docs_version: ${{ needs.release-info.outputs.docs_version }}
@@ -220,9 +234,9 @@ jobs:
 
   test-bundles:
     name: Test ${{ matrix.bundle_name }} bundle (${{ matrix.os }})
-    needs: [rust-version, build]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    needs: [mac, rust-version, build]
+    runs-on: ${{ matrix.os == 'macos-15' && needs.mac.outputs.mac || matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 240 || 75 }}
     strategy:
       fail-fast: false
       matrix:
